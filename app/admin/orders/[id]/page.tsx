@@ -169,18 +169,8 @@ export default async function OrderDetailsPage({
                           </p>
                         </div>
                         <div className="text-sm text-muted-foreground flex gap-3">
-                          {item.color && (
-                            <span className="flex items-center gap-1">
-                              <span
-                                className="w-3 h-3 rounded-full border"
-                                style={{
-                                  backgroundColor: item.color.toLowerCase(),
-                                }}
-                              ></span>
-                              {item.color}
-                            </span>
-                          )}
-                          {item.size && <span>Size: {item.size}</span>}
+                          {item.variantLabel && <span>{item.variantLabel}</span>}
+                          {item.sku && <span className="font-mono text-xs">SKU: {item.sku}</span>}
                         </div>
                       </div>
                       <div className="flex items-center justify-between text-sm mt-3">

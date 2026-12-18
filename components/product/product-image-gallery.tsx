@@ -13,7 +13,6 @@ import {
 } from "@/components/ui/carousel";
 import { cn, constructImageUrl } from "@/lib/utils";
 import { Product, Variant } from "@/lib/types";
-// BASE_URL2 import removed
 
 interface ProductImageGalleryProps {
   product: Product;
@@ -30,68 +29,51 @@ export function ProductImageGallery({
     Autoplay({ delay: 5000, stopOnInteraction: true, stopOnMouseEnter: true }),
   );
 
-  // DEBUG: Print product data to console
-  console.log("ProductImageGallery - Product:", product);
-  console.log("ProductImageGallery - BaseImage:", product.baseImage);
-  console.log("ProductImageGallery - Images:", product.images);
-
+  // 3-Tier Resolved Gallery: prioritize selected variant's resolved images, followed by remaining product images
   const images = React.useMemo(() => {
-    if (!product.images || product.images.length === 0) {
-      return product.baseImage
-        ? [
-            {
-              id: "base",
-              src: product.baseImage,
-              alt: product.name,
-              isBase: true,
-            },
-          ]
-        : [];
-    }
+    const baseList =
+      product.images && product.images.length > 0
+        ? product.images
+        : product.baseImage
+          ? [product.baseImage]
+          : [];
 
-    return product.images.map((img, index) => ({
-      id: `img-${index}`,
-      src: img,
+    const variantImgs = selectedVariant?.images || [];
+    const ordered =
+      variantImgs.length > 0
+        ? [...variantImgs, ...baseList.filter((u) => !variantImgs.includes(u))]
+        : baseList;
+
+    return ordered.map((src, index) => ({
+      id: `${index}-${src}`,
+      src,
       alt: `${product.name} - View ${index + 1}`,
-      isBase: index === 0,
     }));
-  }, [product]);
+  }, [product.images, product.baseImage, product.name, selectedVariant?.images]);
 
   React.useEffect(() => {
-    if (selectedVariant && selectedVariant.image && api) {
-      const index = images.findIndex((img) =>
-        img.src.includes(selectedVariant.image!),
-      );
-      if (index !== -1) {
-        api.scrollTo(index);
-      }
+    if (api && selectedVariant?.images?.length) {
+      api.scrollTo(0);
     }
-  }, [selectedVariant, api, images]);
+  }, [selectedVariant?.id, selectedVariant?.images?.length, api]);
 
   React.useEffect(() => {
     if (!api) return;
-    setCurrent(api.selectedScrollSnap());
-    api.on("select", () => {
-      setCurrent(api.selectedScrollSnap());
-    });
+    const onSelect = () => setCurrent(api.selectedScrollSnap());
+    onSelect();
+    api.on("select", onSelect);
+    return () => {
+      api.off("select", onSelect);
+    };
   }, [api]);
-
-  const handleThumbnailClick = (index: number) => {
-    if (api) api.scrollTo(index);
-  };
-
-  const getImageUrl = (url: string) => {
-    return constructImageUrl(url);
-  };
 
   return (
     <div className="flex flex-col gap-4 w-full">
-      {/* Main Image Carousel */}
       <Carousel
         setApi={setApi}
         plugins={[plugin.current]}
         className="w-full bg-white rounded-xl overflow-hidden shadow-sm border border-gray-100"
-        opts={{ loop: true }}
+        opts={{ loop: images.length > 1 }}
         onMouseEnter={plugin.current.stop}
         onMouseLeave={plugin.current.reset}
       >
@@ -100,7 +82,7 @@ export function ProductImageGallery({
             <CarouselItem key={image.id} className="pl-0">
               <div className="relative aspect-square w-full overflow-hidden flex items-center justify-center bg-white">
                 <Image
-                  src={getImageUrl(image.src)}
+                  src={constructImageUrl(image.src)}
                   alt={image.alt}
                   fill
                   className="object-contain p-2"
@@ -111,7 +93,6 @@ export function ProductImageGallery({
             </CarouselItem>
           ))}
         </CarouselContent>
-        {/* Hide arrows on very small screens, show on tablet+ */}
         {images.length > 1 && (
           <>
             <CarouselPrevious className="left-2 bg-white/80 hover:bg-white border-gray-200 h-8 w-8 sm:h-10 sm:w-10" />
@@ -120,13 +101,13 @@ export function ProductImageGallery({
         )}
       </Carousel>
 
-      {/* Thumbnails */}
       {images.length > 1 && (
         <div className="flex gap-3 overflow-x-auto pb-2 px-1 scrollbar-hide w-full justify-start md:justify-center">
           {images.map((image, index) => (
             <button
               key={image.id}
-              onClick={() => handleThumbnailClick(index)}
+              type="button"
+              onClick={() => api?.scrollTo(index)}
               className={cn(
                 "relative shrink-0 w-16 h-16 md:w-20 md:h-20 rounded-md overflow-hidden border-2 transition-all",
                 current === index
@@ -135,9 +116,10 @@ export function ProductImageGallery({
               )}
             >
               <Image
-                src={getImageUrl(image.src)}
+                src={constructImageUrl(image.src)}
                 alt={`Thumbnail ${index + 1}`}
                 fill
+                sizes="80px"
                 className="object-cover"
               />
             </button>

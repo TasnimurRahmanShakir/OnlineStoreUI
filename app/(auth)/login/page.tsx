@@ -60,22 +60,25 @@ function LoginForm() {
     try {
       const result = await loginAction(data);
 
-      if (result.success) {
+      if (result.success && "data" in result && result.data) {
         toast.success("Logged in successfully.");
         const callbackUrl = searchParams.get("callbackUrl");
 
         if (callbackUrl) {
           router.push(callbackUrl);
         } else if (
-          result.data?.role === "Admin" ||
-          result.data?.role === "Super Admin"
+          result.data.role === "Admin" ||
+          result.data.role === "Super Admin"
         ) {
           router.push("/admin");
         } else {
           router.push("/");
         }
       } else {
-        toast.error(result.error || "Invalid email or password.");
+        toast.error(
+          ("error" in result ? result.error : undefined) ||
+            "Invalid email or password.",
+        );
       }
     } catch (error) {
       toast.error("Something went wrong. Please try again.");

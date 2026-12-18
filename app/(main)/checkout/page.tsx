@@ -1,12 +1,16 @@
-import {
-  getUserAddressesAction,
-  getUserProfileAction,
-} from "@/app/actions/user";
+import { getUserProfileAction } from "@/app/actions/user";
+import { getPublicSettingsAction } from "@/app/actions/settings";
+import { getSession } from "@/lib/session";
 import { CheckoutForm } from "@/components/checkout/checkout-form";
 import { OrderSummary } from "@/components/checkout/order-summary";
 
 export default async function CheckoutPage() {
-  const userProfile = await getUserProfileAction();
+  const [session, settings] = await Promise.all([
+    getSession(),
+    getPublicSettingsAction(),
+  ]);
+
+  const userProfile = session ? await getUserProfileAction() : null;
 
   return (
     <div className="bg-gray-50">
@@ -16,7 +20,11 @@ export default async function CheckoutPage() {
         </h1>
         <div className="mt-12 lg:grid lg:grid-cols-12 lg:items-start lg:gap-x-12 xl:gap-x-16">
           <section className="lg:col-span-7">
-            <CheckoutForm userProfile={userProfile} />
+            <CheckoutForm
+              userProfile={userProfile}
+              defaultInsideDhaka={settings.defaultDeliveryInsideDhaka}
+              defaultOutsideDhaka={settings.defaultDeliveryOutsideDhaka}
+            />
           </section>
 
           <section className="mt-16 lg:col-span-5 lg:mt-0">

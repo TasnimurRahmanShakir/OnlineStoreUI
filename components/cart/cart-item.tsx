@@ -35,12 +35,18 @@ export function CartItem({ item, userId }: CartItemProps) {
             {item.name}
           </Link>
           <div className="flex text-sm text-muted-foreground gap-2">
-            {item.color && (
-              <span className="capitalize border-r pr-2 last:border-0">
-                {item.color}
-              </span>
+            {item.optionLabel ? (
+              <span>{item.optionLabel}</span>
+            ) : (
+              <>
+                {item.color && (
+                  <span className="capitalize border-r pr-2 last:border-0">
+                    {item.color}
+                  </span>
+                )}
+                {item.size && <span className="uppercase">{item.size}</span>}
+              </>
             )}
-            {item.size && <span className="uppercase">{item.size}</span>}
           </div>
           <div className="text-sm font-semibold mt-1">
             ৳{item.price.toFixed(2)}

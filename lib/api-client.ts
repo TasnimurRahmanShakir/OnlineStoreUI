@@ -1,11 +1,19 @@
 import { BASE_URL } from "./api-constants";
-
 import { getSession } from "./session";
-import { cookies } from "next/headers";
 
 if (process.env.NODE_ENV === "development") {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 }
+
+type ApiOptions = {
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+  params?: Record<string, unknown>;
+  cache?: RequestCache;
+  next?: NextFetchRequestConfig;
+  skipAuth?: boolean;
+};
 
 export const apiCall = async <T = unknown>(
   endpoint: string,
@@ -14,7 +22,10 @@ export const apiCall = async <T = unknown>(
     body,
     headers = {},
     params,
-  }: { method?: string; body?: unknown; headers?: Record<string, string>; params?: Record<string, unknown> } = {},
+    cache,
+    next,
+    skipAuth = false,
+  }: ApiOptions = {},
 ) => {
   let url = `${BASE_URL}${endpoint}`;
 
@@ -23,9 +34,9 @@ export const apiCall = async <T = unknown>(
     Object.keys(params).forEach((key) => {
       const value = params[key];
       if (Array.isArray(value)) {
-        value.forEach((val) => searchParams.append(key, val));
+        value.forEach((val) => searchParams.append(key, String(val)));
       } else if (value !== undefined && value !== null) {
-        searchParams.append(key, value.toString());
+        searchParams.append(key, String(value));
       }
     });
     const queryString = searchParams.toString();
@@ -34,22 +45,33 @@ export const apiCall = async <T = unknown>(
     }
   }
 
-  const config: RequestInit = {
+  const config: RequestInit & { next?: NextFetchRequestConfig } = {
     method,
-    cache: "no-store",
-    headers: {
-      ...headers,
-    },
+    headers: { ...headers },
+    signal: AbortSignal.timeout(10000),
   };
-  try {
-    const session = await getSession();
-    if (session?.token) {
-      config.headers = {
-        ...config.headers,
-        Authorization: `Bearer ${session.token}`,
-      };
+
+  if (next) {
+    config.next = next;
+  } else if (cache) {
+    config.cache = cache;
+  } else if (method !== "GET") {
+    config.cache = "no-store";
+  }
+
+  if (!skipAuth && !next) {
+    try {
+      const session = await getSession();
+      if (session?.token) {
+        config.headers = {
+          ...config.headers,
+          Authorization: `Bearer ${session.token}`,
+        };
+      }
+    } catch {
+      // Public/build context without request cookies
     }
-  } catch (error) {}
+  }
 
   if (body instanceof FormData) {
     config.body = body;
@@ -58,16 +80,14 @@ export const apiCall = async <T = unknown>(
       ...config.headers,
       "Content-Type": "application/json",
     };
-
-    if (body) {
+    if (body !== undefined) {
       config.body = JSON.stringify(body);
     }
   }
 
   try {
     const response = await fetch(url, config);
-    console.log("🔵 API Call:", method, endpoint);
-    console.log("🔵 Response Status:", response.status, response.statusText);
+
     if (!response.ok) {
       const contentType = response.headers.get("content-type");
       let errorMessage = "Unable to fetch data";
@@ -82,53 +102,51 @@ export const apiCall = async <T = unknown>(
           JSON.stringify(errorData);
       } else {
         const text = await response.text();
-        if (text) {
-          if (text.trim().startsWith("<") || text.includes("<!DOCTYPE html>")) {
-            console.log(text);
-            errorMessage = "A server error occurred.";
-          } else {
-            errorMessage = text;
-          }
+        if (text && !text.trim().startsWith("<")) {
+          errorMessage = text;
+        } else if (response.status >= 500) {
+          errorMessage = "A server error occurred.";
         }
       }
 
       if (response.status === 401 && errorMessage === "Unable to fetch data") {
         errorMessage = "Unauthorized: Please login again.";
       }
-      if (response.status === 403) {
-        if (
-          errorMessage === "Unable to fetch data" ||
-          errorMessage.toLowerCase().includes("forbidden")
-        ) {
-          errorMessage = "You do not have permission to perform this action.";
-        }
+      if (response.status === 403 && errorMessage === "Unable to fetch data") {
+        errorMessage = "You do not have permission to perform this action.";
       }
 
-      return { error: errorMessage, success: false };
+      return { error: errorMessage, success: false as const };
     }
 
-    const data = await response.json();
-    console.log("🟢 Response Data:", data);
-    return { success: true, data: data as T };
+    if (response.status === 204) {
+      return { success: true as const, data: undefined as unknown as T };
+    }
+
+    const text = await response.text();
+    const data = text ? JSON.parse(text) : undefined;
+    return { success: true as const, data: data as T };
   } catch (error: unknown) {
-    console.error("API Call Failed:", (error as Error).message);
-    return { success: false, error: (error as Error).message };
+    return {
+      success: false as const,
+      error: error instanceof Error ? error.message : "Network error",
+    };
   }
 };
 
 export const api = {
-  get: <T = unknown>(endpoint: string, options = {}) =>
+  get: <T = unknown>(endpoint: string, options: Omit<ApiOptions, "method" | "body"> = {}) =>
     apiCall<T>(endpoint, { method: "GET", ...options }),
 
-  post: <T = unknown>(endpoint: string, body: unknown, options = {}) =>
+  post: <T = unknown>(endpoint: string, body: unknown, options: Omit<ApiOptions, "method" | "body"> = {}) =>
     apiCall<T>(endpoint, { method: "POST", body, ...options }),
 
-  put: <T = unknown>(endpoint: string, body: unknown, options = {}) =>
+  put: <T = unknown>(endpoint: string, body: unknown, options: Omit<ApiOptions, "method" | "body"> = {}) =>
     apiCall<T>(endpoint, { method: "PUT", body, ...options }),
 
-  del: <T = unknown>(endpoint: string, options = {}) =>
+  del: <T = unknown>(endpoint: string, options: Omit<ApiOptions, "method" | "body"> = {}) =>
     apiCall<T>(endpoint, { method: "DELETE", ...options }),
 
-  patch: <T = unknown>(endpoint: string, body: unknown, options = {}) =>
+  patch: <T = unknown>(endpoint: string, body: unknown, options: Omit<ApiOptions, "method" | "body"> = {}) =>
     apiCall<T>(endpoint, { method: "PATCH", body, ...options }),
 };

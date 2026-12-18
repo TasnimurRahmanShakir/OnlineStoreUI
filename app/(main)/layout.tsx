@@ -18,15 +18,13 @@ export default async function MainLayout({
   ]);
 
   const categoryTree = buildCategoryTree(categoriesData);
-  const cartCount = 2;
-  const wishlistCount = 5;
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden">
       <Header categories={categoryTree} brands={brandsData} user={session} />
       <main className="flex-1">{children}</main>
       <Footer />
-      <BottomNav cartCount={cartCount} wishlistCount={wishlistCount} />
+      <BottomNav />
     </div>
   );
 }

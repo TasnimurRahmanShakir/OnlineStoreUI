@@ -1,10 +1,36 @@
+"use client";
+
 import Script from "next/script";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useRef } from "react";
 
-const FacebookPixel = () => {
-  const PIXEL_ID = process.env.NEXT_PUBLIC_FACEBOOK_PIXEL_ID;
+interface FacebookPixelProps {
+  pixelId?: string | null;
+  enabled?: boolean;
+}
 
-    console.log(PIXEL_ID);
-    if(!PIXEL_ID) return null;
+export default function FacebookPixel({ pixelId, enabled }: FacebookPixelProps) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const isFirstRender = useRef(true);
+
+  const validPixelId =
+    enabled && pixelId && /^\d{10,20}$/.test(pixelId.trim())
+      ? pixelId.trim()
+      : null;
+
+  useEffect(() => {
+    if (!validPixelId) return;
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
+      return;
+    }
+    if (typeof window !== "undefined" && typeof window.fbq === "function") {
+      window.fbq("track", "PageView");
+    }
+  }, [pathname, searchParams, validPixelId]);
+
+  if (!validPixelId) return null;
 
   return (
     <>
@@ -21,7 +47,7 @@ const FacebookPixel = () => {
             t.src=v;s=b.getElementsByTagName(e)[0];
             s.parentNode.insertBefore(t,s)}(window, document,'script',
             'https://connect.facebook.net/en_US/fbevents.js');
-            fbq('init', '${PIXEL_ID}');
+            fbq('init', '${validPixelId}');
             fbq('track', 'PageView');
           `,
         }}
@@ -32,12 +58,10 @@ const FacebookPixel = () => {
           height="1"
           width="1"
           style={{ display: "none" }}
-          src={`https://www.facebook.com/tr?id=${PIXEL_ID}&ev=PageView&noscript=1`}
+          src={`https://www.facebook.com/tr?id=${validPixelId}&ev=PageView&noscript=1`}
           alt="fb-pixel"
         />
       </noscript>
     </>
   );
-};
-
-export default FacebookPixel;
+}

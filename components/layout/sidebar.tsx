@@ -8,7 +8,7 @@ import {
   ShoppingBag,
   Layers,
   ShoppingCart,
-  Users,
+  ShieldCheck,
   Settings,
   ChevronLeft,
   Menu,
@@ -21,8 +21,7 @@ const sidebarItems = [
   { name: "Products", href: "/admin/products", icon: ShoppingBag },
   { name: "Categories", href: "/admin/categories", icon: Layers },
   { name: "Orders", href: "/admin/orders", icon: ShoppingCart },
-  { name: "Customers", href: "/admin/customers", icon: Users },
-  { name: "Admins", href: "/admin/admins", icon: Users }, // Reuse Users icon or Shield
+  { name: "Admins", href: "/admin/admins", icon: ShieldCheck },
   { name: "Settings", href: "/admin/settings", icon: Settings },
 ];
 
@@ -45,11 +44,7 @@ export function Sidebar() {
           onClick={() => setIsCollapsed(!isCollapsed)}
           className="ml-auto"
         >
-          {isCollapsed ? (
-            <Menu className="h-4 w-4" />
-          ) : (
-            <ChevronLeft className="h-4 w-4" />
-          )}
+          {isCollapsed ? <Menu className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
         </Button>
       </div>
       <div className="flex-1 py-4">
@@ -60,9 +55,7 @@ export function Sidebar() {
               href={item.href}
               className={cn(
                 "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground",
-                pathname === item.href
-                  ? "bg-accent text-accent-foreground"
-                  : "transparent",
+                pathname === item.href ? "bg-accent text-accent-foreground" : "transparent",
                 isCollapsed && "justify-center px-2",
               )}
             >

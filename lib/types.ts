@@ -3,6 +3,7 @@ import { z } from "zod";
 export type NewArrivals = {
   Id: string;
   Name: string;
+  Slug: string;
   Brand: string;
   BaseImage: string;
   PriceSummary: string;
@@ -13,6 +14,18 @@ export type NewArrivals = {
   SoldCount: number;
   TotalStock: number;
   Badges: string[];
+  id?: string;
+  name?: string;
+  slug?: string;
+  brand?: string;
+  baseImage?: string;
+  priceSummary?: string;
+  salePrice?: number;
+  originalPrice?: number;
+  rating?: number;
+  reviewCount?: number;
+  totalStock?: number;
+  badges?: string[];
 };
 
 export type Category = {
@@ -32,15 +45,38 @@ export type Brand = {
   productCount?: number;
 };
 
+export type ProductOptionValue = {
+  id: string;
+  value: string;
+  metaJson?: string | null;
+  sortOrder: number;
+  images: string[];
+};
+
+export type ProductOption = {
+  id: string;
+  name: string;
+  displayType: "swatch" | "pill" | "dropdown";
+  isVisualDriver: boolean;
+  sortOrder: number;
+  values: ProductOptionValue[];
+};
+
 export type Variant = {
   id: string;
-  color: string;
-  size: string;
   sku: string;
-  price?: number; // Optional as price is now at product level mostly
+  variantSignature: string;
+  priceOverride?: number | null;
+  effectivePrice: number;
   stockQuantity: number;
-  image?: string;
-  isActive?: boolean;
+  reservedQuantity: number;
+  availableQuantity: number;
+  lowStockThreshold: number;
+  isActive: boolean;
+  options: Record<string, string>;
+  optionValueIds: string[];
+  image?: string | null;
+  images: string[];
 };
 
 export type Review = {
@@ -49,12 +85,6 @@ export type Review = {
   rating: number;
   comment: string;
   datePosted?: string;
-  user?: string; // Keep for backward compatibility if needed, or remove
-};
-
-export type AvailableOption = {
-  color: string;
-  sizes: string[];
 };
 
 export type Product = {
@@ -63,40 +93,33 @@ export type Product = {
   slug: string;
   brand: string;
   description: string;
+  sizeGuideHtml?: string | null;
   categoryName: string;
 
-  // Price & Sale
   originalPrice: number;
   salePrice: number;
-  discountLabel?: string;
+  discountLabel?: string | null;
   isOnSale: boolean;
 
-  // Stock & Logic
+  hasVariants: boolean;
   totalStock: number;
-  skus?: string[]; // Optional if not used in frontend display
+  skus?: string[];
 
-  // Images
-  images: string[]; // First image is base
-  baseImage?: string; // Keep for compatibility, or map to images[0]
+  images: string[];
+  defaultImages?: string[];
+  baseImage?: string;
 
-  // Selectors
-  availableColors: string[];
-  availableOptions: AvailableOption[];
-
-  // Data
+  options: ProductOption[];
   variants: Variant[];
   reviews: Review[];
 
-  // Aggregates
   averageRating?: number;
   reviewCount?: number;
 
-  // Old fields to keep optional or remove if sure
   priceSummary?: string;
   soldCount?: number;
   badges?: string[];
 
-  // Delivery Charges
   deliveryChargeInsideDhaka?: number;
   deliveryChargeOutsideDhaka?: number;
 };
@@ -115,8 +138,6 @@ export type ApiResponse<T> = {
   items: T;
 };
 
-// Matches C# response:
-// { items, totalPages, currentPage, pageSize, hasPreviousPage, hasNextPage, totalItems }
 export type PaginatedResult<T> = {
   items: T[];
   totalItems: number;
@@ -134,9 +155,10 @@ export type CartItem = {
   price: number;
   quantity: number;
   image?: string;
+  optionLabel?: string; // e.g. "Matte Black / XL"
   color?: string;
   size?: string;
-  productSlug: string; // helpful for linking back
+  productSlug: string;
   deliveryChargeInsideDhaka?: number;
   deliveryChargeOutsideDhaka?: number;
 };
@@ -154,14 +176,13 @@ export type CartState = {
   ) => Promise<void>;
   clearCart: (userId?: string) => void;
   toggleCart: () => void;
-  syncCart: (userId: string) => Promise<void>; // Explicit sync action if needed, though usually automatic
+  syncCart: (userId: string) => Promise<void>;
 };
 
 export type AuthResponse = {
   id: string;
   token: string;
   refreshToken: string;
-  refreshTokenExpiration: string; // ISO Date string
   fullName: string;
   email: string;
   role: string;
@@ -177,6 +198,8 @@ export type UserProfile = {
 
 export type Address = {
   id: string;
+  district?: string;
+  thana?: string;
   addressLine: string;
   label: "Home" | "Office";
   isDefault: boolean;
@@ -197,12 +220,12 @@ export type OrderItem = {
   productId: string;
   variantId?: string;
   productName: string;
+  variantLabel?: string;
+  sku?: string;
   quantity: number;
   price: number;
   subTotal: number;
   image?: string;
-  color?: string;
-  size?: string;
 };
 
 export type OrderDetails = {
@@ -210,22 +233,41 @@ export type OrderDetails = {
   orderNumber: string;
   orderDate: string;
   orderStatus: string;
-  totalAmount: number;
+  subTotal: number;
   shippingFee: number;
-
-  // Customer Info
+  totalAmount: number;
+  deliveryZone: string;
   customerName: string;
   customerEmail: string;
   customerPhone: string;
-
-  // Shipping Info
+  shippingDistrict: string;
+  shippingThana: string;
   shippingAddress: string;
   shippingLabel: string;
   paymentMethod: string;
-
   assignedAdminId?: string;
   assignedAdminName?: string;
   canEdit?: boolean;
-
   items: OrderItem[];
+};
+
+export type PublicStoreSettings = {
+  storeName: string;
+  supportPhone?: string | null;
+  currencyCode: string;
+  defaultDeliveryInsideDhaka: number;
+  defaultDeliveryOutsideDhaka: number;
+  enableFacebookPixel: boolean;
+  facebookPixelId?: string | null;
+};
+
+export type AdminStoreSettings = PublicStoreSettings & {
+  enableTelegramAlerts: boolean;
+  hasTelegramBotToken: boolean;
+  telegramBotTokenMasked?: string | null;
+  telegramAdminGroupId?: string | null;
+  enableFacebookCapi: boolean;
+  hasFacebookCapiToken: boolean;
+  facebookCapiTokenMasked?: string | null;
+  facebookTestEventCode?: string | null;
 };

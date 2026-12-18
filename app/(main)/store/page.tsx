@@ -78,7 +78,13 @@ export default async function StorePage(props: StorePageProps) {
             brands={brands}
           />
 
-          <ProductGrid products={products} />
+          {!productsData.success ? (
+            <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive my-4">
+              Failed to load products: {productsData.error || "Server error"}
+            </div>
+          ) : (
+            <ProductGrid products={products} />
+          )}
 
           <StorePagination currentPage={page} totalPages={totalPages} />
         </div>

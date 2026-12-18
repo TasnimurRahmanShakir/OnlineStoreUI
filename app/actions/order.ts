@@ -1,37 +1,43 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-
 import { api } from "@/lib/api-client";
-
 import { PaginatedResult, OrderSummary, OrderDetails } from "@/lib/types";
 
 export async function createOrderAction(data: unknown) {
-  const result = await api.post("/Order/checkout", data);
-  return result;
+  return await api.post<{ orderId: string; orderNumber: string; totalAmount: number }>(
+    "/Order/checkout",
+    data,
+  );
 }
 
 export async function getAllOrdersAction(page: number = 1, limit: number = 10) {
-  const result = await api.get<PaginatedResult<OrderSummary>>(
+  return await api.get<PaginatedResult<OrderSummary>>(
     `/Order/all?page=${page}&limit=${limit}`,
+    { cache: "no-store" },
   );
-  return result;
 }
 
 export async function getOrderByIdAction(id: string) {
-  const result = await api.get<OrderDetails>(`/Order/details/${id}`);
-  return result;
+  return await api.get<OrderDetails>(`/Order/details/${id}`, { cache: "no-store" });
 }
 
 export async function getMyOrdersAction() {
-  const result = await api.get<OrderSummary[]>("/Order/my-orders");
-  return result;
+  return await api.get<OrderSummary[]>("/Order/my-orders", { cache: "no-store" });
+}
+
+export async function getDashboardStatsAction() {
+  return await api.get<{
+    totalOrders: number;
+    pendingOrders: number;
+    todayOrders: number;
+    totalRevenue: number;
+    lowStockCount: number;
+  }>("/Order/dashboard-stats", { cache: "no-store" });
 }
 
 export async function updateOrderStatusAction(id: string, status: string) {
-  console.log("updateOrderStatusAction called", { id, status });
   const result = await api.patch(`/Order/${id}/status`, { Status: status });
-  console.log("updateOrderStatusAction result", result);
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${id}`);
   return result;
