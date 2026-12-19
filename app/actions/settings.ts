@@ -15,6 +15,7 @@ export const getPublicSettingsAction = cache(async (): Promise<PublicStoreSettin
     return result.data;
   }
 
+
   return {
     storeName: "RabbitHome",
     supportPhone: null,
