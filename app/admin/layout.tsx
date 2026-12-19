@@ -5,8 +5,8 @@ import { AdminHeader } from "@/components/admin/admin-header";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "E-Commerce Admin",
-  description: "Admin Dashboard",
+  title: "RabbitHome Admin",
+  description: "RabbitHome Admin Dashboard",
 };
 
 export default function RootLayout({

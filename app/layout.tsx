@@ -7,8 +7,17 @@ import { QueryProvider } from "@/components/providers/query-provider";
 import { getPublicSettingsAction } from "@/app/actions/settings";
 
 export const metadata: Metadata = {
-  title: "KimZone - Online Store",
-  description: "Shop the latest products online",
+  title: {
+    default: "RabbitHome - Online Store",
+    template: "%s | RabbitHome",
+  },
+  description: "Shop the latest quality products online at RabbitHome.",
+  openGraph: {
+    title: "RabbitHome - Online Store",
+    description: "Shop the latest quality products online at RabbitHome.",
+    siteName: "RabbitHome",
+    type: "website",
+  },
 };
 
 export default async function RootLayout({

@@ -22,7 +22,7 @@ export default function AdminSettingsPage() {
   const [testingTg, setTestingTg] = useState(false);
 
   const [form, setForm] = useState<AdminStoreSettings>({
-    storeName: "KimZone",
+    storeName: "RabbitHome",
     supportPhone: "",
     currencyCode: "BDT",
     defaultDeliveryInsideDhaka: 60,

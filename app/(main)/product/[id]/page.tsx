@@ -22,7 +22,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const p = res.data;
   const ogImage = p.images?.[0] ? constructImageUrl(p.images[0]) : undefined;
   return {
-    title: `${p.name} | KimZone`,
+    title: p.name,
     description: extractTiptapPlainText(p.description).slice(0, 160) || p.name,
     openGraph: ogImage ? { images: [{ url: ogImage }] } : undefined,
   };

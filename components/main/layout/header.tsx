@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
+import { BrandLogo } from "@/components/brand-logo";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -139,8 +139,8 @@ export function Header({ categories, brands, user: userProp }: HeaderProps) {
         />
 
         {/* Logo */}
-        <Link href="/" className="mr-4 flex items-center space-x-2 md:mr-8">
-          <Image src="/logo.png" alt="Logo" width={250} height={150} />
+        <Link href="/" className="mr-4 flex items-center md:mr-8">
+          <BrandLogo variant="dark" />
         </Link>
 
         {/* Desktop Navigation */}

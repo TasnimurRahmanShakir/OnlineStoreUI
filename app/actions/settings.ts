@@ -16,7 +16,7 @@ export const getPublicSettingsAction = cache(async (): Promise<PublicStoreSettin
   }
 
   return {
-    storeName: "KimZone",
+    storeName: "RabbitHome",
     supportPhone: null,
     currencyCode: "BDT",
     defaultDeliveryInsideDhaka: 60,

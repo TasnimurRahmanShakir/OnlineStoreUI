@@ -14,6 +14,7 @@ import {
   Menu,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BrandLogo } from "@/components/brand-logo";
 import { useState } from "react";
 
 const sidebarItems = [
@@ -37,7 +38,9 @@ export function Sidebar() {
       )}
     >
       <div className="flex h-14 items-center justify-between px-4 border-b">
-        {!isCollapsed && <span className="font-bold text-xl">Admin</span>}
+        <Link href="/admin" className="flex items-center overflow-hidden">
+          <BrandLogo variant="dark" iconOnly={isCollapsed} size="sm" />
+        </Link>
         <Button
           variant="ghost"
           size="icon"

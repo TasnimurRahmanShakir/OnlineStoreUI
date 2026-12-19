@@ -5,16 +5,13 @@ export function SeoFooterText() {
         <div className="max-w-4xl mx-auto space-y-8 text-gray-600 text-sm leading-relaxed">
           <div>
             <h2 className="text-xl font-bold text-gray-900 mb-3">
-              Your One-Stop Tech Shop
+              Your One-Stop Online Store
             </h2>
             <p>
-              Welcome to Kim Zone Store, your premier destination for the latest
-              in consumer electronics and tech accessories. Whether you're a
-              professional photographer looking for high-end camera gear, a
-              gamer seeking the ultimate setup, or simply looking to upgrade
-              your daily driver smartphone, we have something for everyone. Our
-              curated selection features top brands and hidden gems alike, all
-              backed by our commitment to quality and customer satisfaction.
+              Welcome to RabbitHome, your trusted destination for quality
+              products curated for everyday life. From home essentials and
+              lifestyle accessories to modern gadgets, every item is selected
+              with care for durability, style, and value.
             </p>
           </div>
 
@@ -24,10 +21,9 @@ export function SeoFooterText() {
             </h3>
             <p>
               We verify every product to ensure it meets our strict quality
-              standards. With fast shipping, easy returns, and a knowledgeable
-              support team, shopping for tech has never been easier or more
-              reliable. Join thousands of satisfied customers who trust Kim Zone
-              Store for their technology needs.
+              standards. With fast nationwide delivery across Dhaka and outside
+              Dhaka, easy returns, and a responsive support team, shopping at
+              RabbitHome is simple and reliable.
             </p>
           </div>
 
