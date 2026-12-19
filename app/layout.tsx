@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import "./globals.css";
 import FacebookPixel from "@/components/FacebookPixel";
 import { Toaster } from "sonner";
+import { QueryProvider } from "@/components/providers/query-provider";
 import { getPublicSettingsAction } from "@/app/actions/settings";
 
 export const metadata: Metadata = {
@@ -26,7 +27,7 @@ export default async function RootLayout({
             enabled={settings.enableFacebookPixel}
           />
         </Suspense>
-        {children}
+        <QueryProvider>{children}</QueryProvider>
         <Toaster richColors />
       </body>
     </html>

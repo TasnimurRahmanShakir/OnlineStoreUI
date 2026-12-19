@@ -60,7 +60,7 @@ export default async function ProductsPage(props: {
   };
 
   if (q) {
-    const result = await api.get(`/Search/products?q=${q}`);
+    const result = await api.get(`/Search/admin/products?q=${encodeURIComponent(q)}`, { cache: "no-store" });
     if (result.success) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       products = (result.data as any).map((p: any) => ({

@@ -1,27 +1,28 @@
+import { Suspense } from "react";
 import { Header } from "@/components/main/layout/header";
 import { BottomNav } from "@/components/main/layout/bottom-nav";
 import { getAllCategoriesAction } from "@/app/actions/categories";
 import { getAllBrandsAction } from "@/app/actions/brands";
 import { buildCategoryTree } from "@/lib/utils";
 import { Footer } from "@/components/main/layout/footer";
-import { getSession } from "@/lib/session";
 
 export default async function MainLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [categoriesData, brandsData, session] = await Promise.all([
+  const [categoriesData, brandsData] = await Promise.all([
     getAllCategoriesAction(),
     getAllBrandsAction(),
-    getSession(),
   ]);
 
   const categoryTree = buildCategoryTree(categoriesData);
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden">
-      <Header categories={categoryTree} brands={brandsData} user={session} />
+      <Suspense fallback={<div className="h-16 md:h-20 border-b bg-background/95" />}>
+        <Header categories={categoryTree} brands={brandsData} />
+      </Suspense>
       <main className="flex-1">{children}</main>
       <Footer />
       <BottomNav />

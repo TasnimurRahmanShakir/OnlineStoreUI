@@ -15,6 +15,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Product, ProductOption, ProductOptionValue, Variant } from "@/lib/types";
+import { RichTextViewer } from "@/components/ui/rich-text-viewer";
 import { OptionValueState } from "@/hooks/use-variant-selector";
 import { cn, constructImageUrl } from "@/lib/utils";
 import { resolveColorHex, isLightColor } from "@/lib/color-utils";
@@ -208,10 +209,7 @@ export function ProductInfo({
                         <DialogHeader>
                           <DialogTitle>Size Guide</DialogTitle>
                         </DialogHeader>
-                        <div
-                          className="prose prose-sm max-w-none"
-                          dangerouslySetInnerHTML={{ __html: product.sizeGuideHtml }}
-                        />
+                        <RichTextViewer content={product.sizeGuideHtml} className="prose prose-sm max-w-none" />
                       </DialogContent>
                     </Dialog>
                   )}

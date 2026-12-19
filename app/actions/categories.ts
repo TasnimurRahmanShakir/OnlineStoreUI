@@ -16,7 +16,7 @@ export interface CategoryOption {
 }
 
 export async function getCategoriesAction(page: number = 1, limit: number = 10) {
-  return await api.get<PaginatedResult<Category>>("/Category", {
+  return await api.get<PaginatedResult<Category>>("/Category/admin", {
     params: { page, limit },
     cache: "no-store",
   });

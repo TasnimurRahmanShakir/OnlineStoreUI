@@ -1,15 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { toast } from "sonner";
-import { Plus, Trash2, Sparkles, PackagePlus, Eye } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  ImagePlus,
+  PackagePlus,
+  Palette,
+  RefreshCw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -17,6 +30,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Dialog,
   DialogContent,
@@ -37,7 +55,6 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import RichTextEditor from "@/components/ui/rich-text-editor";
-import "@/app/quill-custom.css";
 import { CategoryOption } from "@/app/actions/categories";
 import {
   createProductAction,
@@ -79,6 +96,7 @@ interface VariantDraft {
   isActive: boolean;
   optionValueKeys: string[];
   label: string;
+  colorHex?: string;
   existingImageUrl?: string | null;
   imageFile?: File | null;
 }
@@ -91,14 +109,73 @@ interface ProductFormProps {
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-export default function ProductForm({ categories, initialData }: ProductFormProps) {
+function ThumbnailUpload({
+  previewUrl,
+  onSelect,
+  size = "sm",
+  title = "Upload image",
+}: {
+  previewUrl: string | null;
+  onSelect: (file: File) => void;
+  size?: "sm" | "lg";
+  title?: string;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const boxClass = size === "lg" ? "h-24 w-24" : "h-9 w-9";
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) onSelect(f);
+          e.target.value = "";
+        }}
+      />
+      <button
+        type="button"
+        title={title}
+        onClick={() => inputRef.current?.click()}
+        className={`relative shrink-0 ${boxClass} rounded-md border border-dashed border-gray-300 bg-background hover:border-primary hover:bg-accent/40 transition-colors flex items-center justify-center overflow-hidden`}
+      >
+        {previewUrl ? (
+          <Image
+            src={previewUrl}
+            alt={title}
+            fill
+            sizes={size === "lg" ? "96px" : "36px"}
+            className="object-cover"
+          />
+        ) : (
+          <ImagePlus
+            className={
+              size === "lg"
+                ? "h-6 w-6 text-muted-foreground"
+                : "h-4 w-4 text-muted-foreground"
+            }
+          />
+        )}
+      </button>
+    </>
+  );
+}
+
+export default function ProductForm({
+  categories,
+  initialData,
+}: ProductFormProps) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
 
-  // Basic Fields
   const [name, setName] = useState<string>(initialData?.name || "");
   const [brand, setBrand] = useState<string>(initialData?.brand || "");
-  const [categoryId, setCategoryId] = useState<string>(initialData?.categoryId || "");
+  const [categoryId, setCategoryId] = useState<string>(
+    initialData?.categoryId || "",
+  );
   const [price, setPrice] = useState<number>(initialData?.price || 0);
   const [discount, setDiscount] = useState<string>(initialData?.discount || "");
   const [clearDiscount, setClearDiscount] = useState(false);
@@ -114,7 +191,9 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
   const [simpleStock, setSimpleStock] = useState<number>(
     initialData?.stockQuantity || 0,
   );
-  const [isActive, setIsActive] = useState<boolean>(initialData?.isActive ?? true);
+  const [isActive, setIsActive] = useState<boolean>(
+    initialData?.isActive ?? true,
+  );
   const [description, setDescription] = useState<string>(
     initialData?.description || "",
   );
@@ -126,7 +205,10 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
     initialData?.baseImage ? constructImageUrl(initialData.baseImage) : null,
   );
 
-  // Dynamic Options & Sparse Variants
+  // Bulk apply states
+  const [bulkStock, setBulkStock] = useState<string>("10");
+  const [bulkPrice, setBulkPrice] = useState<string>("");
+
   const [options, setOptions] = useState<OptionDraft[]>(() => {
     if (!initialData?.options) return [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -167,13 +249,92 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
   });
 
   // Inline Stock Adjust Modal
-  const [stockModalVariant, setStockModalVariant] = useState<VariantDraft | null>(null);
+  const [stockModalVariant, setStockModalVariant] =
+    useState<VariantDraft | null>(null);
   const [stockDelta, setStockDelta] = useState<number>(0);
   const [stockNote, setStockNote] = useState<string>("");
   const [adjustingStock, setAdjustingStock] = useState(false);
 
-  // Preset Helpers
-  const applyPreset = (preset: "clothing" | "footwear" | "simple") => {
+  // Sync matrix helper (preserves existing rows, adds missing combinations)
+  const syncMatrixFromOptions = (
+    nextOptions: OptionDraft[],
+    replaceAll = false,
+  ) => {
+    const validOptions = nextOptions.filter(
+      (o) => o.name.trim() && o.values.some((v) => v.value.trim()),
+    );
+    if (validOptions.length === 0) {
+      if (replaceAll) setVariants([]);
+      return;
+    }
+
+    const cartesian = (arrays: OptionValueDraft[][]): OptionValueDraft[][] =>
+      arrays.reduce<OptionValueDraft[][]>(
+        (acc, curr) => acc.flatMap((a) => curr.map((b) => [...a, b])),
+        [[]],
+      );
+
+    const valueLists = validOptions.map((o) =>
+      o.values.filter((v) => v.value.trim()),
+    );
+    const combos = cartesian(valueLists);
+
+    setVariants((prev) => {
+      const existingMap = new Map(
+        prev.map((v) => [[...v.optionValueKeys].sort().join("|"), v]),
+      );
+
+      const synced: VariantDraft[] = combos.map((combo) => {
+        const keys = combo.map((c) => c.tempKey);
+        const sig = [...keys].sort().join("|");
+        const label = combo.map((c) => c.value).join(" / ");
+        const colorHex = combo.find((c) => c.hex)?.hex;
+
+        if (!replaceAll && existingMap.has(sig)) {
+          const existing = existingMap.get(sig)!;
+          return { ...existing, label, colorHex };
+        }
+
+        return {
+          tempKey: uid(),
+          sku: "",
+          priceOverride: "",
+          stockQuantity: Number(bulkStock) || 10,
+          lowStockThreshold: 5,
+          isActive: true,
+          optionValueKeys: keys,
+          label,
+          colorHex,
+        };
+      });
+
+      return synced;
+    });
+  };
+
+  const updateOptionsAndSync = (
+    updater: (prev: OptionDraft[]) => OptionDraft[],
+    autoSync = true,
+  ) => {
+    setOptions((prev) => {
+      const next = updater(prev);
+      if (autoSync && !initialData) {
+        syncMatrixFromOptions(next, false);
+      }
+      return next;
+    });
+  };
+
+  const applyPreset = (
+    preset:
+      | "clothing"
+      | "womens_dress"
+      | "footwear"
+      | "bags"
+      | "electronics"
+      | "cosmetics"
+      | "simple",
+  ) => {
     if (preset === "simple") {
       setHasVariants(false);
       setOptions([]);
@@ -182,8 +343,10 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
     }
 
     setHasVariants(true);
+    let nextOptions: OptionDraft[] = [];
+
     if (preset === "clothing") {
-      setOptions([
+      nextOptions = [
         {
           name: "Color",
           displayType: "swatch",
@@ -205,15 +368,41 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
             sortOrder: idx,
           })),
         },
-      ]);
-    } else if (preset === "footwear") {
-      setOptions([
+      ];
+    } else if (preset === "womens_dress") {
+      nextOptions = [
         {
           name: "Color",
           displayType: "swatch",
           isVisualDriver: true,
           sortOrder: 0,
-          values: [{ tempKey: uid(), value: "Black", hex: "#111827", sortOrder: 0 }],
+          values: [
+            { tempKey: uid(), value: "Maroon", hex: "#7F1D1D", sortOrder: 0 },
+            { tempKey: uid(), value: "Off White", hex: "#F5F5F0", sortOrder: 1 },
+          ],
+        },
+        {
+          name: "Body Size",
+          displayType: "pill",
+          isVisualDriver: false,
+          sortOrder: 1,
+          values: ["36", "38", "40", "42", "44"].map((s, idx) => ({
+            tempKey: uid(),
+            value: s,
+            sortOrder: idx,
+          })),
+        },
+      ];
+    } else if (preset === "footwear") {
+      nextOptions = [
+        {
+          name: "Color",
+          displayType: "swatch",
+          isVisualDriver: true,
+          sortOrder: 0,
+          values: [
+            { tempKey: uid(), value: "Black", hex: "#111827", sortOrder: 0 },
+          ],
         },
         {
           name: "EU Size",
@@ -226,54 +415,83 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
             sortOrder: idx,
           })),
         },
-      ]);
+      ];
+    } else if (preset === "bags") {
+      nextOptions = [
+        {
+          name: "Color",
+          displayType: "swatch",
+          isVisualDriver: true,
+          sortOrder: 0,
+          values: [
+            { tempKey: uid(), value: "Black", hex: "#111827", sortOrder: 0 },
+            { tempKey: uid(), value: "Coffee", hex: "#6F4E37", sortOrder: 1 },
+            { tempKey: uid(), value: "Beige", hex: "#D6C7B2", sortOrder: 2 },
+          ],
+        },
+      ];
+    } else if (preset === "electronics") {
+      nextOptions = [
+        {
+          name: "Color",
+          displayType: "swatch",
+          isVisualDriver: true,
+          sortOrder: 0,
+          values: [
+            { tempKey: uid(), value: "Matte Black", hex: "#1F2937", sortOrder: 0 },
+            { tempKey: uid(), value: "White", hex: "#FFFFFF", sortOrder: 1 },
+          ],
+        },
+        {
+          name: "Storage / Edition",
+          displayType: "pill",
+          isVisualDriver: false,
+          sortOrder: 1,
+          values: ["64GB", "128GB", "256GB"].map((s, idx) => ({
+            tempKey: uid(),
+            value: s,
+            sortOrder: idx,
+          })),
+        },
+      ];
+    } else if (preset === "cosmetics") {
+      nextOptions = [
+        {
+          name: "Volume",
+          displayType: "pill",
+          isVisualDriver: true,
+          sortOrder: 0,
+          values: ["30ml", "50ml", "100ml"].map((s, idx) => ({
+            tempKey: uid(),
+            value: s,
+            sortOrder: idx,
+          })),
+        },
+      ];
     }
+
+    setOptions(nextOptions);
+    syncMatrixFromOptions(nextOptions, true);
   };
 
-  const generateSparseMatrix = () => {
-    const validOptions = options.filter((o) => o.name.trim() && o.values.some((v) => v.value.trim()));
-    if (validOptions.length === 0) {
-      toast.error("Add at least one option with values first.");
-      return;
-    }
-
-    const cartesian = (arrays: OptionValueDraft[][]): OptionValueDraft[][] =>
-      arrays.reduce<OptionValueDraft[][]>(
-        (acc, curr) => acc.flatMap((a) => curr.map((b) => [...a, b])),
-        [[]],
-      );
-
-    const valueLists = validOptions.map((o) => o.values.filter((v) => v.value.trim()));
-    const combos = cartesian(valueLists);
-
-    const existingSignatures = new Set(
-      variants.map((v) => [...v.optionValueKeys].sort().join("|")),
+  const applyBulkStock = () => {
+    const qty = Number(bulkStock);
+    if (Number.isNaN(qty) || qty < 0) return;
+    setVariants((prev) =>
+      prev.map((v) => (v.id ? v : { ...v, stockQuantity: qty })),
     );
+    toast.success(`Applied stock ${qty} to new variants`);
+  };
 
-    const newRows: VariantDraft[] = [];
-    for (const combo of combos) {
-      const keys = combo.map((c) => c.tempKey);
-      const sig = [...keys].sort().join("|");
-      if (existingSignatures.has(sig)) continue;
-
-      newRows.push({
-        tempKey: uid(),
-        sku: "",
-        priceOverride: "",
-        stockQuantity: 10,
-        lowStockThreshold: 5,
-        isActive: true,
-        optionValueKeys: keys,
-        label: combo.map((c) => c.value).join(" / "),
-      });
-    }
-
-    if (newRows.length === 0) {
-      toast.info("All combinations already exist in the matrix.");
-    } else {
-      setVariants((prev) => [...prev, ...newRows]);
-      toast.success(`Added ${newRows.length} variant combinations. Remove any you don't sell.`);
-    }
+  const applyBulkPrice = () => {
+    setVariants((prev) =>
+      prev.map((v) => ({ ...v, priceOverride: bulkPrice.trim() })),
+    );
+    toast.success(
+      bulkPrice.trim()
+        ? `Applied price ৳${bulkPrice} to all variants`
+        : "Cleared price overrides",
+    );
   };
 
   async function handleStockAdjust() {
@@ -343,7 +561,7 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
       return;
     }
     if (hasVariants && variants.length === 0) {
-      toast.error("Generate at least one variant or switch to Simple Product.");
+      toast.error("Add at least one variant or switch to Simple Product.");
       return;
     }
 
@@ -440,43 +658,58 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
           <CardTitle>Basic Information</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2 sm:col-span-2">
-              <Label>Product Name *</Label>
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Premium Cotton Polo"
-                required
+          <div className="flex flex-col sm:flex-row gap-5">
+            <div className="space-y-1.5">
+              <Label>Base Image</Label>
+              <ThumbnailUpload
+                size="lg"
+                title="Upload Base Product Image"
+                previewUrl={baseImagePreview}
+                onSelect={(file) => {
+                  setBaseImageFile(file);
+                  setBaseImagePreview(URL.createObjectURL(file));
+                }}
               />
             </div>
-            <div className="space-y-2">
-              <Label>Brand</Label>
-              <Input
-                value={brand}
-                onChange={(e) => setBrand(e.target.value)}
-                placeholder="e.g. KimZone"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Category *</Label>
-              <Select value={categoryId} onValueChange={setCategoryId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select Category" />
-                </SelectTrigger>
-                <SelectContent>
-                  {categories.map((cat) => (
-                    <SelectItem key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+
+            <div className="flex-1 grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Product Name *</Label>
+                <Input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Premium Cotton Polo"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Brand</Label>
+                <Input
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  placeholder="e.g. RabbitHome"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Category *</Label>
+                <Select value={categoryId} onValueChange={setCategoryId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select Category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map((cat) => (
+                      <SelectItem key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-4">
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <Label>Base Price (৳) *</Label>
               <Input
                 type="number"
@@ -486,16 +719,16 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
                 required
               />
             </div>
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <Label>Discount (10% or 100)</Label>
-              <div className="flex gap-2">
+              <div className="flex gap-1.5">
                 <Input
                   value={discount}
                   onChange={(e) => {
                     setDiscount(e.target.value);
                     setClearDiscount(false);
                   }}
-                  placeholder="e.g. 15% or 150"
+                  placeholder="e.g. 15%"
                 />
                 {discount && (
                   <Button
@@ -512,8 +745,8 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
                 )}
               </div>
             </div>
-            <div className="space-y-2">
-              <Label>Inside Dhaka Charge (৳)</Label>
+            <div className="space-y-1.5">
+              <Label>Inside Dhaka (৳)</Label>
               <Input
                 type="number"
                 min={0}
@@ -521,8 +754,8 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
                 onChange={(e) => setDeliveryInside(Number(e.target.value))}
               />
             </div>
-            <div className="space-y-2">
-              <Label>Outside Dhaka Charge (৳)</Label>
+            <div className="space-y-1.5">
+              <Label>Outside Dhaka (৳)</Label>
               <Input
                 type="number"
                 min={0}
@@ -532,13 +765,22 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-6 pt-2">
+          <div className="flex flex-wrap items-center gap-6 pt-1">
             <div className="flex items-center gap-2">
               <Switch checked={isActive} onCheckedChange={setIsActive} />
               <Label>Active (Visible on Storefront)</Label>
             </div>
             <div className="flex items-center gap-2">
-              <Switch checked={hasVariants} onCheckedChange={setHasVariants} />
+              <Switch
+                checked={hasVariants}
+                onCheckedChange={(checked) => {
+                  setHasVariants(checked);
+                  if (!checked) {
+                    setOptions([]);
+                    setVariants([]);
+                  }
+                }}
+              />
               <Label>Product has Variants (Color / Size / Options)</Label>
             </div>
             {!hasVariants && (
@@ -555,44 +797,17 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
             )}
           </div>
 
-          <div className="space-y-2">
-            <Label>Default Product Image</Label>
-            <div className="flex items-center gap-4">
-              {baseImagePreview && (
-                <div className="relative h-20 w-20 rounded-md overflow-hidden border">
-                  <Image
-                    src={baseImagePreview}
-                    alt="Base preview"
-                    fill
-                    className="object-cover"
-                  />
-                </div>
-              )}
-              <Input
-                type="file"
-                accept="image/*"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    setBaseImageFile(file);
-                    setBaseImagePreview(URL.createObjectURL(file));
-                  }
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <Label>Description</Label>
             <RichTextEditor
               value={description}
               onChange={setDescription}
-              placeholder="Product description..."
+              placeholder="Write product description..."
             />
           </div>
 
-          <div className="space-y-2">
-            <Label>Size Guide (Optional HTML/Text)</Label>
+          <div className="space-y-1.5">
+            <Label>Size Guide (Optional)</Label>
             <RichTextEditor
               value={sizeGuideHtml}
               onChange={setSizeGuideHtml}
@@ -602,80 +817,111 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
         </CardContent>
       </Card>
 
-      {/* Dynamic Options & Sparse SKU Matrix */}
+      {/* Dynamic Options */}
       {hasVariants && (
         <>
           <Card>
             <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
-                <CardTitle>Dynamic Product Options</CardTitle>
+                <CardTitle>Product Options</CardTitle>
                 <CardDescription>
-                  Mark one option (e.g. Color) as Visual Driver to share images across all its sizes.
+                  Options auto-sync the SKU table below. Enable Visual Driver on Color to upload one photo per color.
                 </CardDescription>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => applyPreset("clothing")}
-                >
-                  Clothing Preset
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => applyPreset("footwear")}
-                >
-                  Footwear Preset
-                </Button>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button type="button" variant="outline" size="sm">
+                      Category Presets ▾
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-56 p-1.5" align="end">
+                    <div className="flex flex-col gap-0.5 text-sm">
+                      {[
+                        { key: "clothing" as const, label: "Clothing (Color + S/M/L/XL)" },
+                        { key: "womens_dress" as const, label: "Women's Dress (Color + 36–44)" },
+                        { key: "footwear" as const, label: "Footwear (Color + EU 39–44)" },
+                        { key: "bags" as const, label: "Bags / Accessories (Color)" },
+                        { key: "electronics" as const, label: "Electronics (Color + Storage)" },
+                        { key: "cosmetics" as const, label: "Cosmetics / Perfume (Volume)" },
+                        { key: "simple" as const, label: "Simple Product (No Variants)" },
+                      ].map((item) => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => applyPreset(item.key)}
+                          className="rounded px-2.5 py-1.5 text-left hover:bg-accent transition-colors"
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </PopoverContent>
+                </Popover>
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
                   onClick={() =>
-                    setOptions((prev) => [
-                      ...prev,
-                      {
-                        name: "",
-                        displayType: "pill",
-                        isVisualDriver: false,
-                        sortOrder: prev.length,
-                        values: [{ tempKey: uid(), value: "", sortOrder: 0 }],
-                      },
-                    ])
+                    updateOptionsAndSync(
+                      (prev) => [
+                        ...prev,
+                        {
+                          name: "",
+                          displayType: "pill",
+                          isVisualDriver: false,
+                          sortOrder: prev.length,
+                          values: [
+                            { tempKey: uid(), value: "", sortOrder: 0 },
+                          ],
+                        },
+                      ],
+                      false,
+                    )
                   }
                 >
                   <Plus className="mr-1 h-4 w-4" /> Add Option
                 </Button>
               </div>
             </CardHeader>
-            <CardContent className="space-y-6">
+            <CardContent className="space-y-5">
               {options.map((opt, oIdx) => (
-                <div key={oIdx} className="rounded-lg border p-4 space-y-4 bg-muted/15">
+                <div
+                  key={oIdx}
+                  className="rounded-lg border p-4 space-y-4 bg-muted/15"
+                >
                   <div className="grid gap-3 sm:grid-cols-4 items-end">
                     <div className="space-y-1">
-                      <Label>Option Name</Label>
+                      <Label className="text-xs">Option Name</Label>
                       <Input
                         value={opt.name}
                         placeholder="e.g. Color, EU Size"
-                        onChange={(e) => {
-                          const next = [...options];
-                          next[oIdx].name = e.target.value;
-                          setOptions(next);
-                        }}
+                        onChange={(e) =>
+                          updateOptionsAndSync(
+                            (prev) =>
+                              prev.map((o, idx) =>
+                                idx === oIdx
+                                  ? { ...o, name: e.target.value }
+                                  : o,
+                              ),
+                            false,
+                          )
+                        }
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label>Display Type</Label>
+                      <Label className="text-xs">Display Type</Label>
                       <Select
                         value={opt.displayType}
-                        onValueChange={(val: "swatch" | "pill" | "dropdown") => {
-                          const next = [...options];
-                          next[oIdx].displayType = val;
-                          setOptions(next);
-                        }}
+                        onValueChange={(val: "swatch" | "pill" | "dropdown") =>
+                          updateOptionsAndSync(
+                            (prev) =>
+                              prev.map((o, idx) =>
+                                idx === oIdx ? { ...o, displayType: val } : o,
+                              ),
+                            false,
+                          )
+                        }
                       >
                         <SelectTrigger>
                           <SelectValue />
@@ -690,14 +936,16 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
                     <div className="flex items-center gap-2 pb-2">
                       <Switch
                         checked={opt.isVisualDriver}
-                        onCheckedChange={(checked) => {
-                          setOptions((prev) =>
-                            prev.map((o, idx) => ({
-                              ...o,
-                              isVisualDriver: idx === oIdx ? checked : false,
-                            })),
-                          );
-                        }}
+                        onCheckedChange={(checked) =>
+                          updateOptionsAndSync(
+                            (prev) =>
+                              prev.map((o, idx) => ({
+                                ...o,
+                                isVisualDriver: idx === oIdx ? checked : false,
+                              })),
+                            false,
+                          )
+                        }
                       />
                       <Label className="text-xs">Visual Driver (Images)</Label>
                     </div>
@@ -708,67 +956,111 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
                         size="sm"
                         className="text-destructive"
                         onClick={() =>
-                          setOptions((prev) => prev.filter((_, idx) => idx !== oIdx))
+                          updateOptionsAndSync((prev) =>
+                            prev.filter((_, idx) => idx !== oIdx),
+                          )
                         }
                       >
-                        <Trash2 className="h-4 w-4 mr-1" /> Remove Option
+                        <Trash2 className="h-4 w-4 mr-1" /> Remove
                       </Button>
                     </div>
                   </div>
 
-                  {/* Option Values */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-xs text-muted-foreground">Values (Ordered)</Label>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          const next = [...options];
-                          next[oIdx].values.push({
-                            tempKey: uid(),
-                            value: "",
-                            sortOrder: next[oIdx].values.length,
-                          });
-                          setOptions(next);
-                        }}
-                      >
-                        <Plus className="h-3.5 w-3.5 mr-1" /> Add Value
-                      </Button>
+                  {/* Option Values Header */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-xs text-muted-foreground">
+                        Values (Click thumbnail to attach color photo)
+                      </Label>
+                      <div className="flex items-center gap-2">
+                        {opt.displayType === "swatch" && (
+                          <Popover>
+                            <PopoverTrigger asChild>
+                              <Button type="button" variant="outline" size="sm">
+                                <Palette className="h-3.5 w-3.5 mr-1.5" />
+                                Color Presets
+                              </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-72 p-3" align="end">
+                              <p className="text-xs font-medium mb-2 text-muted-foreground">
+                                Click to add color
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {PRESET_COLORS.map((c) => (
+                                  <button
+                                    key={c.name}
+                                    type="button"
+                                    onClick={() =>
+                                      updateOptionsAndSync((prev) =>
+                                        prev.map((o, idx) => {
+                                          if (idx !== oIdx) return o;
+                                          if (
+                                            o.values.some(
+                                              (v) =>
+                                                v.value.toLowerCase() ===
+                                                c.name.toLowerCase(),
+                                            )
+                                          ) {
+                                            return o;
+                                          }
+                                          return {
+                                            ...o,
+                                            values: [
+                                              ...o.values,
+                                              {
+                                                tempKey: uid(),
+                                                value: c.name,
+                                                hex: c.hex,
+                                                sortOrder: o.values.length,
+                                              },
+                                            ],
+                                          };
+                                        }),
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs hover:bg-accent"
+                                  >
+                                    <span
+                                      className="h-3 w-3 rounded-full border"
+                                      style={{ backgroundColor: c.hex }}
+                                    />
+                                    {c.name}
+                                  </button>
+                                ))}
+                              </div>
+                            </PopoverContent>
+                          </Popover>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            updateOptionsAndSync((prev) =>
+                              prev.map((o, idx) =>
+                                idx === oIdx
+                                  ? {
+                                      ...o,
+                                      values: [
+                                        ...o.values,
+                                        {
+                                          tempKey: uid(),
+                                          value: "",
+                                          sortOrder: o.values.length,
+                                        },
+                                      ],
+                                    }
+                                  : o,
+                              ),
+                            )
+                          }
+                        >
+                          <Plus className="h-3.5 w-3.5 mr-1" /> Add Value
+                        </Button>
+                      </div>
                     </div>
 
-                    {opt.displayType === "swatch" && (
-                      <div className="flex flex-wrap gap-1.5 pb-1">
-                        {PRESET_COLORS.map((c) => (
-                          <button
-                            key={c.name}
-                            type="button"
-                            onClick={() => {
-                              const next = [...options];
-                              if (!next[oIdx].values.some((v) => v.value.toLowerCase() === c.name.toLowerCase())) {
-                                next[oIdx].values.push({
-                                  tempKey: uid(),
-                                  value: c.name,
-                                  hex: c.hex,
-                                  sortOrder: next[oIdx].values.length,
-                                });
-                                setOptions(next);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs hover:bg-accent"
-                          >
-                            <span
-                              className="h-3 w-3 rounded-full border"
-                              style={{ backgroundColor: c.hex }}
-                            />
-                            {c.name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                       {opt.values.map((val, vIdx) => (
                         <div
                           key={val.tempKey}
@@ -778,71 +1070,113 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
                             <input
                               type="color"
                               value={val.hex || "#111827"}
-                              onChange={(e) => {
-                                const next = [...options];
-                                next[oIdx].values[vIdx].hex = e.target.value;
-                                setOptions(next);
-                              }}
-                              className="h-8 w-8 cursor-pointer rounded border p-0"
-                              title="Pick Swatch Color"
+                              onChange={(e) =>
+                                updateOptionsAndSync(
+                                  (prev) =>
+                                    prev.map((o, oi) =>
+                                      oi === oIdx
+                                        ? {
+                                            ...o,
+                                            values: o.values.map((v, vi) =>
+                                              vi === vIdx
+                                                ? { ...v, hex: e.target.value }
+                                                : v,
+                                            ),
+                                          }
+                                        : o,
+                                    ),
+                                  false,
+                                )
+                              }
+                              className="h-8 w-8 shrink-0 cursor-pointer rounded border p-0"
+                              title="Pick Color Swatch"
                             />
                           )}
+
                           <Input
                             value={val.value}
-                            placeholder="Value (e.g. Matte Black / XL)"
+                            placeholder="e.g. Black / XL"
+                            className="h-9"
                             onChange={(e) => {
-                              const next = [...options];
-                              next[oIdx].values[vIdx].value = e.target.value;
-                              if (opt.displayType === "swatch" && !next[oIdx].values[vIdx].hex) {
-                                const resolved = resolveColorHex(e.target.value);
-                                if (resolved?.startsWith("#")) {
-                                  next[oIdx].values[vIdx].hex = resolved;
-                                }
-                              }
-                              setOptions(next);
+                              const newVal = e.target.value;
+                              updateOptionsAndSync((prev) =>
+                                prev.map((o, oi) =>
+                                  oi === oIdx
+                                    ? {
+                                        ...o,
+                                        values: o.values.map((v, vi) => {
+                                          if (vi !== vIdx) return v;
+                                          const autoHex =
+                                            opt.displayType === "swatch" &&
+                                            !v.hex
+                                              ? resolveColorHex(newVal)
+                                              : v.hex;
+                                          return {
+                                            ...v,
+                                            value: newVal,
+                                            hex:
+                                              autoHex && autoHex.startsWith("#")
+                                                ? autoHex
+                                                : v.hex,
+                                          };
+                                        }),
+                                      }
+                                    : o,
+                                ),
+                              );
                             }}
                           />
+
                           {opt.isVisualDriver && (
-                            <div className="flex items-center gap-1.5">
-                              {(val.imageFile || val.existingImageUrl) && (
-                                <div className="relative h-8 w-8 shrink-0 rounded overflow-hidden border">
-                                  <Image
-                                    src={
-                                      val.imageFile
-                                        ? URL.createObjectURL(val.imageFile)
-                                        : constructImageUrl(val.existingImageUrl)
-                                    }
-                                    alt={val.value}
-                                    fill
-                                    className="object-cover"
-                                  />
-                                </div>
-                              )}
-                              <Input
-                                type="file"
-                                accept="image/*"
-                                className="w-36 text-xs"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) {
-                                    const next = [...options];
-                                    next[oIdx].values[vIdx].imageFile = f;
-                                    setOptions(next);
-                                  }
-                                }}
-                              />
-                            </div>
+                            <ThumbnailUpload
+                              title={`Upload image for ${val.value || "option"}`}
+                              previewUrl={
+                                val.imageFile
+                                  ? URL.createObjectURL(val.imageFile)
+                                  : val.existingImageUrl
+                                    ? constructImageUrl(val.existingImageUrl)
+                                    : null
+                              }
+                              onSelect={(file) =>
+                                updateOptionsAndSync(
+                                  (prev) =>
+                                    prev.map((o, oi) =>
+                                      oi === oIdx
+                                        ? {
+                                            ...o,
+                                            values: o.values.map((v, vi) =>
+                                              vi === vIdx
+                                                ? { ...v, imageFile: file }
+                                                : v,
+                                            ),
+                                          }
+                                        : o,
+                                    ),
+                                  false,
+                                )
+                              }
+                            />
                           )}
+
                           <Button
                             type="button"
                             variant="ghost"
                             size="icon"
-                            className="text-destructive shrink-0"
-                            onClick={() => {
-                              const next = [...options];
-                              next[oIdx].values = next[oIdx].values.filter((_, i) => i !== vIdx);
-                              setOptions(next);
-                            }}
+                            className="h-8 w-8 text-destructive shrink-0"
+                            onClick={() =>
+                              updateOptionsAndSync((prev) =>
+                                prev.map((o, oi) =>
+                                  oi === oIdx
+                                    ? {
+                                        ...o,
+                                        values: o.values.filter(
+                                          (_, vi) => vi !== vIdx,
+                                        ),
+                                      }
+                                    : o,
+                                ),
+                              )
+                            }
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -852,135 +1186,207 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
                   </div>
                 </div>
               ))}
-
-              <Button type="button" onClick={generateSparseMatrix} className="w-full sm:w-auto">
-                <Sparkles className="mr-2 h-4 w-4" />
-                Generate Sparse Variant Matrix
-              </Button>
             </CardContent>
           </Card>
 
-          {/* Sparse SKU Table */}
+          {/* Clean Variants & Inventory Table */}
           <Card>
-            <CardHeader>
-              <CardTitle>Variants & Inventory ({variants.length} SKUs)</CardTitle>
-              <CardDescription>
-                Remove any combination you do not sell. Use &ldquo;Adjust Stock&rdquo; on existing variants for safe concurrent updates.
-              </CardDescription>
+            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle>Variants & Inventory ({variants.length} SKUs)</CardTitle>
+                <CardDescription>
+                  Delete rows you don&apos;t sell. Use bulk actions or inline stock adjustment.
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => syncMatrixFromOptions(options, false)}
+              >
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                Sync Combinations
+              </Button>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {variants.map((v, idx) => (
-                <div
-                  key={v.tempKey}
-                  className="grid gap-3 rounded-lg border p-3 sm:grid-cols-7 items-center bg-muted/10"
-                >
-                  <div className="sm:col-span-2 font-medium text-sm">
-                    {v.label || "Variant"}
-                    <div className="text-xs text-muted-foreground mt-0.5">
-                      {v.id ? `Available: ${v.availableQuantity ?? v.stockQuantity}` : "New SKU"}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs">SKU (Optional)</Label>
-                    <Input
-                      value={v.sku}
-                      placeholder="Auto"
-                      onChange={(e) => {
-                        const next = [...variants];
-                        next[idx].sku = e.target.value;
-                        setVariants(next);
-                      }}
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs">Price Override</Label>
+            <CardContent className="space-y-4">
+              {/* Bulk Actions Bar */}
+              {variants.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/20 p-3">
+                  <div className="flex items-center gap-2">
                     <Input
                       type="number"
                       min={0}
-                      value={v.priceOverride}
-                      placeholder="Base"
-                      onChange={(e) => {
-                        const next = [...variants];
-                        next[idx].priceOverride = e.target.value;
-                        setVariants(next);
-                      }}
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs">Stock</Label>
-                    {v.id ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="w-full"
-                        onClick={() => {
-                          setStockModalVariant(v);
-                          setStockDelta(0);
-                          setStockNote("");
-                        }}
-                      >
-                        <PackagePlus className="mr-1 h-3.5 w-3.5" />
-                        {v.stockQuantity} (±)
-                      </Button>
-                    ) : (
-                      <Input
-                        type="number"
-                        min={0}
-                        value={v.stockQuantity}
-                        onChange={(e) => {
-                          const next = [...variants];
-                          next[idx].stockQuantity = Number(e.target.value);
-                          setVariants(next);
-                        }}
-                      />
-                    )}
-                  </div>
-
-                  <div className="space-y-1">
-                    <Label className="text-xs flex items-center gap-1">
-                      Override Img
-                      {v.existingImageUrl && <Eye className="h-3 w-3 text-green-600" />}
-                    </Label>
-                    <Input
-                      type="file"
-                      accept="image/*"
-                      className="text-xs"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) {
-                          const next = [...variants];
-                          next[idx].imageFile = f;
-                          setVariants(next);
-                        }
-                      }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2">
-                    <Switch
-                      checked={v.isActive}
-                      onCheckedChange={(checked) => {
-                        const next = [...variants];
-                        next[idx].isActive = checked;
-                        setVariants(next);
-                      }}
+                      className="h-8 w-24"
+                      placeholder="Stock"
+                      value={bulkStock}
+                      onChange={(e) => setBulkStock(e.target.value)}
                     />
                     <Button
                       type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="text-destructive"
-                      onClick={() => handleRemoveVariant(idx)}
+                      variant="secondary"
+                      size="sm"
+                      onClick={applyBulkStock}
                     >
-                      <Trash2 className="h-4 w-4" />
+                      Set All Stock
+                    </Button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min={0}
+                      className="h-8 w-28"
+                      placeholder="Price (৳)"
+                      value={bulkPrice}
+                      onChange={(e) => setBulkPrice(e.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={applyBulkPrice}
+                    >
+                      Set All Price
                     </Button>
                   </div>
                 </div>
-              ))}
+              )}
+
+              {variants.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+                  Add options above (or click Clothing / Footwear Preset) to auto-generate SKUs.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40 text-left text-xs font-medium text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-2.5">Variant</th>
+                        <th className="px-3 py-2.5">SKU</th>
+                        <th className="px-3 py-2.5">Custom Price (Optional)</th>
+                        <th className="px-3 py-2.5">Stock</th>
+                        <th className="px-3 py-2.5 text-center">Override Img</th>
+                        <th className="px-3 py-2.5 text-center">Active</th>
+                        <th className="px-3 py-2.5 text-right">Remove</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {variants.map((v, idx) => (
+                        <tr key={v.tempKey} className="hover:bg-muted/10">
+                          <td className="px-3 py-2 font-medium">
+                            <div className="flex items-center gap-2">
+                              {v.colorHex && (
+                                <span
+                                  className="h-3.5 w-3.5 rounded-full border shrink-0"
+                                  style={{ backgroundColor: v.colorHex }}
+                                />
+                              )}
+                              <span>{v.label || "Variant"}</span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2">
+                            <Input
+                              value={v.sku}
+                              placeholder="Auto"
+                              className="h-8 w-32 font-mono text-xs"
+                              onChange={(e) => {
+                                const next = [...variants];
+                                next[idx].sku = e.target.value;
+                                setVariants(next);
+                              }}
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <Input
+                              type="number"
+                              min={0}
+                              value={v.priceOverride}
+                              placeholder="Base"
+                              className="h-8 w-24"
+                              onChange={(e) => {
+                                const next = [...variants];
+                                next[idx].priceOverride = e.target.value;
+                                setVariants(next);
+                              }}
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            {v.id ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-8"
+                                onClick={() => {
+                                  setStockModalVariant(v);
+                                  setStockDelta(0);
+                                  setStockNote("");
+                                }}
+                              >
+                                <PackagePlus className="mr-1 h-3.5 w-3.5" />
+                                {v.stockQuantity} (±)
+                              </Button>
+                            ) : (
+                              <Input
+                                type="number"
+                                min={0}
+                                value={v.stockQuantity}
+                                className="h-8 w-20"
+                                onChange={(e) => {
+                                  const next = [...variants];
+                                  next[idx].stockQuantity = Number(
+                                    e.target.value,
+                                  );
+                                  setVariants(next);
+                                }}
+                              />
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="flex justify-center">
+                              <ThumbnailUpload
+                                title="Optional per-variant image override"
+                                previewUrl={
+                                  v.imageFile
+                                    ? URL.createObjectURL(v.imageFile)
+                                    : v.existingImageUrl
+                                      ? constructImageUrl(v.existingImageUrl)
+                                      : null
+                                }
+                                onSelect={(file) => {
+                                  const next = [...variants];
+                                  next[idx].imageFile = file;
+                                  setVariants(next);
+                                }}
+                              />
+                            </div>
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            <Switch
+                              checked={v.isActive}
+                              onCheckedChange={(checked) => {
+                                const next = [...variants];
+                                next[idx].isActive = checked;
+                                setVariants(next);
+                              }}
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-destructive"
+                              onClick={() => handleRemoveVariant(idx)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </CardContent>
           </Card>
         </>
@@ -1015,7 +1421,11 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
         )}
 
         <Button type="submit" size="lg" disabled={saving}>
-          {saving ? "Saving..." : initialData ? "Update Product" : "Create Product"}
+          {saving
+            ? "Saving..."
+            : initialData
+              ? "Update Product"
+              : "Create Product"}
         </Button>
       </div>
 
@@ -1051,7 +1461,10 @@ export default function ProductForm({ categories, initialData }: ProductFormProp
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setStockModalVariant(null)}>
+            <Button
+              variant="outline"
+              onClick={() => setStockModalVariant(null)}
+            >
               Cancel
             </Button>
             <Button

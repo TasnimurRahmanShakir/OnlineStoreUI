@@ -28,7 +28,7 @@ export default async function CategoriesPage(props: {
   };
 
   if (q) {
-    const result = await api.get(`/Search/categories?q=${q}`);
+    const result = await api.get(`/Search/admin/categories?q=${encodeURIComponent(q)}`, { cache: "no-store" });
     if (result.success) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       categories = (result.data as any).map((c: any) => ({

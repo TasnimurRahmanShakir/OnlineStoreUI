@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, ShoppingCart, Heart, User, ChevronDown } from "lucide-react";
 import { useDebounce } from "@/hooks/use-debounce";
 import { Button } from "@/components/ui/button";
@@ -26,20 +27,38 @@ import { useCartStore } from "@/hooks/use-cart";
 import { logoutAction } from "@/app/actions/auth";
 import { UserSession } from "@/lib/session";
 
+type HeaderUser = Pick<UserSession, "id" | "fullName" | "email" | "role">;
+
 interface HeaderProps {
   categories: CategoryTree[];
   brands: Brand[];
-  user?: UserSession | null;
+  user?: HeaderUser | null;
 }
 
-export function Header({ categories, brands, user }: HeaderProps) {
+export function Header({ categories, brands, user: userProp }: HeaderProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { items } = useCartStore();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  const { data: fetchedUser } = useQuery<HeaderUser | null>({
+    queryKey: ["auth-session"],
+    queryFn: async () => {
+      const res = await fetch("/api/auth/session", {
+        credentials: "same-origin",
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data?.user ?? null;
+    },
+    enabled: userProp === undefined,
+  });
+
+  const user = userProp !== undefined ? userProp : (fetchedUser ?? null);
 
   const cartCount = mounted
     ? items.reduce((acc, item) => acc + item.quantity, 0)
@@ -325,7 +344,10 @@ export function Header({ categories, brands, user }: HeaderProps) {
                     </ComingSoonModal>
                     <DropdownMenuItem
                       className="cursor-pointer text-red-600 focus:text-red-600"
-                      onClick={() => logoutAction()}
+                      onClick={async () => {
+                        queryClient.setQueryData(["auth-session"], null);
+                        await logoutAction();
+                      }}
                     >
                       Logout
                     </DropdownMenuItem>

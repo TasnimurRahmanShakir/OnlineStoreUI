@@ -7,6 +7,7 @@ import {
 } from "@/app/actions/product";
 import { getSession } from "@/lib/session";
 import { constructImageUrl } from "@/lib/utils";
+import { extractTiptapPlainText } from "@/components/ui/rich-text-viewer";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -22,7 +23,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const ogImage = p.images?.[0] ? constructImageUrl(p.images[0]) : undefined;
   return {
     title: `${p.name} | KimZone`,
-    description: p.description?.replace(/<[^>]+>/g, "").slice(0, 160) || p.name,
+    description: extractTiptapPlainText(p.description).slice(0, 160) || p.name,
     openGraph: ogImage ? { images: [{ url: ogImage }] } : undefined,
   };
 }

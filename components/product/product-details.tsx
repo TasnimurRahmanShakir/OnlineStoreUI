@@ -7,6 +7,7 @@ import { ProductImageGallery } from "@/components/product/product-image-gallery"
 import { ProductInfo } from "@/components/product/product-info";
 import { ProductShowcaseSection } from "@/components/main/product-showcase-section";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RichTextViewer } from "@/components/ui/rich-text-viewer";
 import { trackViewContent } from "@/lib/pixel";
 
 interface ProductDetailsProps {
@@ -88,13 +89,11 @@ export function ProductDetails({
           </div>
 
           <TabsContent value="description" className="pt-6 md:pt-8">
-            <div className="prose prose-sm md:prose-base max-w-none text-gray-600 wrap-break-word">
-              {product.description ? (
-                <div dangerouslySetInnerHTML={{ __html: product.description }} />
-              ) : (
-                <p>No description available.</p>
-              )}
-            </div>
+            {product.description ? (
+              <RichTextViewer content={product.description} />
+            ) : (
+              <p className="text-gray-600">No description available.</p>
+            )}
           </TabsContent>
 
           <TabsContent value="specifications" className="pt-6 md:pt-8">
